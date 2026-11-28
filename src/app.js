@@ -851,8 +851,24 @@ function boot() {
     if (msg) msg.textContent = '当前不是 HTTPS 安全连接，手机浏览器会禁用摄像头；可以先点“先不用摄像头”，用按钮和触摸体验。';
   }
   const hideStart = () => { start.hidden = true; };
-  document.getElementById('bStartCam').onclick = async () => { if (await app.startCamera()) hideStart(); };
-  document.getElementById('bStartNoCam').onclick = () => { hideStart(); app.toast(MOBILE ? '直接点底部的「召唤」和「成型」开始' : '键盘：空格 召唤 · F 握拳 · O 张开 · E 展开 · D 演示 · H 帮助'); };
+  const camBtn = document.getElementById('bStartCam');
+  const skipBtn = document.getElementById('bStartNoCam');
+  const skipLabel = skipBtn.textContent;
+  let camStarting = false;
+  camBtn.onclick = async () => {
+    if (camStarting) return;
+    camStarting = true;
+    camBtn.disabled = true;
+    skipBtn.textContent = '跳过，直接进入';       // the model may take seconds to warm up: never trap the visitor here
+    try {
+      if (await app.startCamera()) hideStart();
+    } finally {
+      camStarting = false;
+      camBtn.disabled = false;
+      skipBtn.textContent = skipLabel;
+    }
+  };
+  skipBtn.onclick = () => { hideStart(); app.toast(MOBILE ? '直接点底部的「召唤」和「成型」开始' : '键盘：空格 召唤 · F 握拳 · O 张开 · E 展开 · D 演示 · H 帮助'); };
   if (CFG.autostart === 'camera') { hideStart(); app.startCamera(); }
   else if (CFG.autostart === 'nocamera' || CFG.manual) hideStart();
 

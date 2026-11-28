@@ -9,6 +9,7 @@ const MODEL_VERSION = MOBILE
   ? '089dd10e466d89211c52a66fd1d89ad4b1267a5e56179ae0c8529c7bec834b22'
   : 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1';
 const ENGINE_CACHE = 'wanxiang-hand-engine';
+const NO_GPU_KEY = 'wanxiang-no-gpu';   // remembers that GPU inference stalled on this device
 // Content fingerprints of the two WASM builds selected by FilesetResolver.
 const WASM_VERSIONS = {
   'vision_wasm_internal.wasm': '8da277a733926eac',
@@ -121,6 +122,8 @@ export class HandCamera {
     this.minGap = MOBILE ? 28 : 0;
     this.newFrame = false;
     this.pendingFrame = false;
+    this.pendingSince = 0;
+    this.firstFrameWait = null;
     this.result = undefined;
     this.sampleTime = 0;
     this.videoFrameTime = null;
@@ -184,7 +187,14 @@ export class HandCamera {
       const [{ HandLandmarker, fileset }, modelBuf] = await assets;
       const localFileset = wasmUrl ? { ...fileset, wasmBinaryPath: wasmUrl } : fileset;
       const gpu = new URLSearchParams(location.search).get('gpu');
-      let delegate = gpu === '0' || (MOBILE && gpu !== '1') ? 'CPU' : 'GPU';
+      let noGpu = false;
+      try { noGpu = localStorage.getItem(NO_GPU_KEY) === '1'; } catch { /* private mode */ }
+      // GPU 图编译会同步占住创建它的线程：放在主线程时连 setTimeout 都不会触发，页面会永远停在
+      // 「GPU 初始化中…」。所以默认走 CPU，且图一律在 Worker 里构建（可被 terminate 硬杀）；
+      // 只有显式 ?gpu=1 才在 Worker 里试 GPU，首帧不来就退回 CPU。
+      let delegate = gpu === '1' && !noGpu ? 'GPU' : 'CPU';
+      const canWorker = typeof Worker === 'function' && typeof OffscreenCanvas === 'function'
+        && typeof createImageBitmap === 'function';
       let secs = 0;
       const tick = setInterval(() => {
         onStatus(`${delegate} 初始化中…已等待 ${++secs} 秒`);
@@ -192,21 +202,32 @@ export class HandCamera {
       onStatus(`${delegate} 初始化中…`);
       try {
         const make = (kind, paths = localFileset) => HandLandmarker.createFromOptions(paths, trackerOptions(modelBuf, kind));
-        if (MOBILE && delegate === 'CPU' && typeof Worker === 'function' && typeof OffscreenCanvas === 'function'
-            && typeof createImageBitmap === 'function') {
-          try {
-            await this.startWorker(localFileset, modelBuf, () => this.recoverWorker(() => make('CPU', fileset), onStatus));
-          } catch (error) {
-            this.worker?.terminate();
-            this.worker = null;
-            console.warn('手势追踪线程不可用', error);
+        const recover = () => this.recoverWorker(() => make('CPU', fileset), onStatus);
+        if (canWorker) {
+          if (delegate === 'GPU') {
+            try {
+              await this.startWorker(localFileset, modelBuf, recover, 'GPU');
+              onStatus('GPU 追踪预热中…');
+              await this.waitFirstFrame(2500);
+              this.rememberGpu(true);
+            } catch (error) {
+              console.warn('GPU 追踪无响应，改用 CPU', error);
+              this.worker?.terminate();
+              this.worker = null;
+              this.pendingFrame = false;
+              delegate = 'CPU';
+              onStatus('GPU 没有响应，改用 CPU…');
+            }
           }
-        }
-        if (!this.worker && delegate === 'GPU') {
-          try {
-            this.landmarker = await withTimeout(make('GPU'), MOBILE ? 6000 : 60000, 'GPU 初始化超时');
-          } catch (error) {
-            console.warn('GPU 不可用，改用 CPU', error);
+          if (!this.worker) {
+            try {
+              await this.startWorker(localFileset, modelBuf, recover, 'CPU');
+              this.rememberGpu(false);
+            } catch (error) {
+              this.worker?.terminate();
+              this.worker = null;
+              console.warn('手势追踪线程不可用，改用主线程', error);
+            }
           }
         }
         if (!this.worker && !this.landmarker) {
@@ -238,7 +259,7 @@ export class HandCamera {
     }
   }
 
-  async startWorker(fileset, model, onFailure) {
+  async startWorker(fileset, model, onFailure, delegate = 'CPU') {
     const worker = new Worker(new URL('./hands-worker.js', import.meta.url));
     this.worker = worker;
     this.workerFailure = onFailure;
@@ -248,15 +269,42 @@ export class HandCamera {
         else reject(new Error(data.message));
       };
       worker.onerror = (event) => { event.preventDefault(); reject(new Error(event.message)); };
-      worker.postMessage({ type: 'start', vision: VISION, fileset, options: trackerOptions(model, 'CPU') });
-    }), 10000, '手势追踪线程初始化超时');
+      worker.postMessage({ type: 'start', vision: VISION, fileset, options: trackerOptions(model, delegate) });
+    }), delegate === 'GPU' ? 8000 : 20000, '手势追踪线程初始化超时');
     worker.onmessage = ({ data }) => {
       this.pendingFrame = false;
       if (data.type === 'error') { onFailure(); return; }
       this.recordFrame(data.elapsed, data.time);
       this.result = data.hands;
+      this.firstFrameWait?.();
     };
     worker.onerror = (event) => { event.preventDefault(); onFailure(); };
+  }
+
+  /** Resolves as soon as the worker produces a frame; rejects when the delegate never gets going. */
+  waitFirstFrame(ms) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.firstFrameWait = null; reject(new Error('没有跟踪到任何画面')); }, ms);
+      this.firstFrameWait = () => { clearTimeout(timer); this.firstFrameWait = null; resolve(); };
+    });
+  }
+
+  rememberGpu(ok) {
+    try {
+      if (ok) localStorage.removeItem(NO_GPU_KEY);
+      else if (!MOBILE) localStorage.setItem(NO_GPU_KEY, '1');
+    } catch { /* private mode */ }
+  }
+
+  /** Camera frame at inference size: the model input is 224 px, so a full 720p bitmap is wasted work. */
+  async grabFrame(v) {
+    const w = v.videoWidth, h = v.videoHeight;
+    if (w > 640) {
+      try {
+        return await createImageBitmap(v, { resizeWidth: 640, resizeHeight: Math.round((h * 640) / w) });
+      } catch { /* browsers without resize options */ }
+    }
+    return createImageBitmap(v);
   }
 
   recoverWorker(make, onStatus) {
@@ -284,6 +332,11 @@ export class HandCamera {
     const now0 = performance.now();
     this.lastVideoTime = videoTime;
     this.newFrame = true;
+    // A worker that built its graph but never answers means a stuck GPU delegate: recycle it.
+    if (this.pendingFrame && now0 - this.pendingSince > 8000) {
+      this.pendingFrame = false;
+      this.workerFailure?.();
+    }
     const gap = MOBILE && !this.worker ? Math.max(this.minGap, Math.min(90, this.detectMs * 2)) : this.minGap;
     if (this.pendingFrame || now0 - this._lastPoll < gap) return result;
     this._lastPoll = now0;
@@ -292,7 +345,8 @@ export class HandCamera {
     if (this.worker) {
       const worker = this.worker;
       this.pendingFrame = true;
-      void createImageBitmap(v).then((image) => {
+      this.pendingSince = now0;
+      void this.grabFrame(v).then((image) => {
         if (this.worker !== worker) { image.close(); return; }
         try { worker.postMessage({ type: 'frame', image, ts, time }, [image]); }
         catch (error) { image.close(); throw error; }
