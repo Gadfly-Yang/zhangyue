@@ -60,15 +60,26 @@ async function fetchModel(url, onStatus, signal) {
   const chunks = [];
   let got = 0;
   let shown = 0;
+  const total = Number(res.headers.get('content-length')) || 0;
+  const mb = (n) => (n / 1048576).toFixed(1);
   for (;;) {
-    const { done, value } = await reader.read();
+    // A dead CDN connection otherwise leaves the start screen on "正在下载" forever.
+    let timer;
+    const { done, value } = await Promise.race([
+      reader.read(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('手势模型下载超时（网络太慢），可以先跳过，稍后再用摄像头')), 20000);
+      }),
+    ]).finally(() => clearTimeout(timer));
     if (done) break;
     chunks.push(value);
     got += value.length;
     const now = performance.now();
     if (now - shown > 200) {
       shown = now;
-      onStatus(`正在下载手势模型 ${(got / 1048576).toFixed(1)} MB`);
+      onStatus(total
+        ? `正在下载手势模型 ${mb(got)} / ${mb(total)} MB（只需一次，下次秒开）`
+        : `正在下载手势模型 ${mb(got)} MB（只需一次，下次秒开）`);
     }
   }
   const out = new Uint8Array(got);
