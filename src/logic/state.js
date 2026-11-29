@@ -1,12 +1,11 @@
 // App state machine. Pure logic: feed (stable pose, poseChanged, snapped, t); read sim parameters.
 //
-//   IDLE --snap--> SPHERE (burst from centre)
+//   IDLE --snap (or holding a fist)--> SPHERE (burst from centre)
 //   SPHERE --fist--> FORMED (particles fly into the current model)
-//   FORMED --open--> SPHERE + next model        (wonders only)
-//   FORMED + machine: hand openness = exploded view (open = apart, fist = assembled) — handled by the app
-//   SPHERE/FORMED --peace ✌--> SPHERE + next model (any model)
+//   FORMED + open hand: hand openness = exploded view (open = apart, fist = assembled) — every model type, handled by the app
+//   SPHERE/FORMED --peace ✌--> SPHERE + next model  (peace is the ONLY gesture that changes the model)
 //   SPHERE/FORMED --snap--> DISSOLVE --(1.2 s)--> IDLE
-import { OPEN, FIST, PEACE } from './gestures.js';
+import { FIST, PEACE } from './gestures.js';
 
 export const IDLE = 'idle', SPHERE = 'sphere', FORMED = 'formed', DISSOLVE = 'dissolve';
 export const SIM = { idle: 0, sphere: 1, formed: 2, dissolve: 3 };
@@ -36,10 +35,11 @@ export class WonderState {
       else if (this.state === SPHERE || this.state === FORMED) { this.go(DISSOLVE, t); this.emit('dissolve'); }
     } else if (changed && pose === PEACE && (this.state === SPHERE || this.state === FORMED)) {
       this.advance(1); this.go(SPHERE, t); this.fadeIn = false; this.emit('next');
+    } else if (changed && pose === FIST && this.state === IDLE) {
+      // Snapping is hard to read at low camera frame rates, so a held fist summons too.
+      this.go(SPHERE, t); this.kick = true; this.fadeIn = true; this.emit('snap');
     } else if (this.state === SPHERE && changed && pose === FIST) {
       this.go(FORMED, t); this.fadeIn = false; this.emit('form');
-    } else if (this.state === FORMED && changed && pose === OPEN && !this.isMachine(this.index)) {
-      this.advance(1); this.go(SPHERE, t); this.fadeIn = false; this.emit('next');
     }
     if (this.state === DISSOLVE && t - this.tState >= DISSOLVE_S) this.go(IDLE, t);
   }

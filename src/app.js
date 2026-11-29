@@ -204,10 +204,13 @@ class App {
 
     // 3. exploded view: hand openness when a hand is visible, else slider / keys / wheel / voice / quiz
     let target = 0;
-    if (formed && machine) {
+    if (formed) {
       // only a hand in THIS frame steers it (a hand that just left keeps its last openness for a while)
-      if (vis && ctl.landmarks && !busyHand && !twoHands) { target = smooth(0.12, 0.85, ctl.openness); this.manualExplode = target; }
-      else target = this.manualExplode;
+      if (vis && ctl.landmarks && !busyHand && !twoHands) {
+        // machines come apart early (12 %), wonders only once the hand is really open (35 %) so forming them stays calm
+        target = machine ? smooth(0.12, 0.85, ctl.openness) : smooth(0.35, 0.95, ctl.openness);
+        this.manualExplode = target;
+      } else target = this.manualExplode;
       // curling the fingers into a point / pinch briefly reads as "closing": restore the openest recent value
       this.expHist.push([t, target]);
       while (this.expHist[0][0] < t - 0.5) this.expHist.shift();
@@ -604,8 +607,8 @@ class App {
   guideItems(machine) {
     return [
       ['snap', '🫰', '<b>响指</b> — 拇指贴中指，再向掌心弹下'],
-      ['fist', '✊', machine ? '<b>握拳</b> — 把模型合拢' : '<b>握拳</b> — 让光点汇聚成型'],
-      ['open', '✋', machine ? '<b>慢慢张开手</b> — 拆开，看看内部' : '<b>张开手掌</b> — 变成下一个奇观'],
+      ['fist', '✊', machine ? '<b>握拳</b> — 把模型合拢' : '<b>握拳</b> — 光点汇聚成型（空闲时也能召唤）'],
+      ['open', '✋', machine ? '<b>慢慢张开手</b> — 拆开，看看内部' : '<b>张开手掌</b> — 把奇观拆开看看结构'],
       ['twist', '🔄', '<b>转动手腕 / 抬高放低</b> — 旋转与俯仰'],
       ...(machine ? [['point', '☝', '<b>指向</b>部件了解它 · <b>捏合</b> 🤏 把它抽出来']] : []),
       ['zoom', '🙌', '<b>两只手</b>分开 / 靠拢 — 缩放'],
@@ -626,7 +629,7 @@ class App {
       this.lastIndexShown = st.index;
       $('cat').textContent = categoryName(def.category); $('name').textContent = modelName(def); $('fact').textContent = modelFact(def);
       $('bigTitle').querySelector('.t').textContent = modelName(def); $('bigTitle').querySelector('.s').textContent = modelFact(def);
-      $('explodeBox').hidden = !isM;
+      $('explodeBox').hidden = false;
       this.chips.forEach((c, i) => c.classList.toggle('active', i === st.index));
       if (this.activeCat !== def.category) this.showCategory(def.category);
       this.guideKey = null;
@@ -711,7 +714,7 @@ class App {
       if (k !== 'd') this.stopDemo();
       if (k === ' ') { e.preventDefault(); ctl.keySnap(now()); }
       else if (k === 'f') ctl.keyPose(FIST, now());
-      else if (k === 'o') ctl.keyPose(OPEN, now());
+      else if (k === 'o') { if (st.state === FORMED) this.manualExplode = this.manualExplode > 0.5 ? 0 : 1; else ctl.keyPose(OPEN, now()); }
       else if (k === 'v') ctl.keyPose(PEACE, now());
       else if (k === 'arrowright' || k === 'n') this.selectModel(st.index + 1);
       else if (k === 'arrowleft' || k === 'p') this.selectModel(st.index - 1);
@@ -748,8 +751,8 @@ class App {
     $('bForm').onclick = () => { this.stopDemo(); ctl.keyPose(FIST, now()); };
     $('bOpen').onclick = () => {
       this.stopDemo();
-      if (isMachine(ctl.state.index) && ctl.state.state === FORMED) this.manualExplode = this.manualExplode > 0.5 ? 0 : 1;
-      else ctl.keyPose(OPEN, now());
+      if (ctl.state.state === FORMED) this.manualExplode = this.manualExplode > 0.5 ? 0 : 1;
+      else this.toast('先握拳把模型成型，再拆开');
     };
     $('bNext').onclick = () => { this.stopDemo(); ctl.keyPose(PEACE, now()); };
     $('bLabels').onclick = () => this.toggle('labelsOn', 'bLabels');

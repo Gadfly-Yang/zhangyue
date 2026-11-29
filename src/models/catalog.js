@@ -35,8 +35,22 @@ export function buildModel(index, n, seed = 0) {
   if (def.kind === 'wonder') {
     const target = build(def.build(), n, rng);
     normalize(target);
-    for (let i = 0; i < n; i++) tint.set(def.color, i * 3);
-    return { index, def, n, target, offset, tint, pick: new Float32Array(n).fill(-1), labels: [], groups: [], fitScale: 1, exCenter: [0, 0, 0], ms: performance.now() - t0 };
+    // 「展开」 pries a wonder apart radially, so the same gesture / slider works on every model:
+    // each particle drifts a little outward (with jitter) and the exploded cloud is scaled back to fit.
+    let r2 = 0;
+    for (let i = 0; i < n; i++) {
+      const j = i * 3, o = i * 4;
+      const x = target[j], y = target[j + 1], z = target[j + 2];
+      const r = Math.hypot(x, y, z);
+      const k = r > 1e-4 ? (0.36 + 0.14 * rng.random()) / r : 0;
+      offset[o] = x * k; offset[o + 1] = y * k; offset[o + 2] = z * k; offset[o + 3] = 0;
+      tint[j] = def.color[0]; tint[j + 1] = def.color[1]; tint[j + 2] = def.color[2];
+      const ex = x + offset[o], ey = y + offset[o + 1], ez = z + offset[o + 2];
+      const e2 = ex * ex + ey * ey + ez * ez;
+      if (e2 > r2) r2 = e2;
+    }
+    const fitScale = Math.min(1, FIT_RADIUS / Math.sqrt(r2));
+    return { index, def, n, target, offset, tint, pick: new Float32Array(n).fill(-1), labels: [], groups: [], fitScale, exCenter: [0, 0, 0], ms: performance.now() - t0 };
   }
 
   const groups = def.groups();

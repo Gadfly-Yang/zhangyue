@@ -84,24 +84,37 @@ export class PoseDebouncer {
   }
 }
 
-/** A snap starts with thumb–middle contact and ends as the middle finger folds toward the palm. */
+/**
+ * A snap is thumb–middle contact followed by the middle finger flicking down into the palm.
+ *
+ * Phones and slow CPUs only deliver 5–15 frames per second, so a fixed "release window" misses most snaps:
+ * both the window and the release test scale with the measured frame interval instead of an ideal 30 Hz camera.
+ * Nothing here trusts the middle fingertip to be extended while the fingers touch (it is usually curled).
+ */
 export class SnapDetector {
-  constructor({ close = 0.44, open = 0.52, maxReleaseS = 0.18, cooldownS = 0.8, dropoutS = 0.12 } = {}) {
-    Object.assign(this, { close, open, maxReleaseS, cooldownS, dropoutS });
+  constructor({ close = 0.5, open = 0.58, maxReleaseS = 0.2, minRise = 0.14, minDrop = 0.05, minSpeed = 2.2,
+    cooldownS = 0.8, dropoutS = 0.3 } = {}) {
+    Object.assign(this, { close, open, maxReleaseS, minRise, minDrop, minSpeed, cooldownS, dropoutS });
     this.press = null;
     this.hadDropout = false;
     this.lastFire = -Infinity;
+    this.dt = 1 / 30;                  // smoothed frame interval of the hand feed
+    this.lastT = -Infinity;
   }
+
+  /** How long a press may stay open before the flick counts as stale — at least 3.5 frame intervals. */
+  get window() { return Math.min(0.8, Math.max(this.maxReleaseS, this.dt * 3.5)); }
 
   update(lm, t, aspect = 1) {
     if (!lm) {
       this.hadDropout = true;
-      if (this.press && t - this.press.t > this.maxReleaseS + this.dropoutS) this.press = null;
+      if (this.press && t - this.press.t > this.window + this.dropoutS) this.press = null;
       return false;
     }
+    if (t > this.lastT) { if (this.lastT > -Infinity) this.dt = this.dt * 0.7 + Math.min(0.5, t - this.lastT) * 0.3; this.lastT = t; }
 
     // Map normalized camera coordinates to the same units on both axes before measuring the hand.
-    const wrist = lm[WRIST], knuckle = lm[MIDDLE_MCP], middle = lm[MIDDLE_TIP], thumb = lm[THUMB_TIP];
+    const wrist = lm[WRIST], knuckle = lm[MIDDLE_MCP], middle = lm[MIDDLE_TIP], thumb = lm[THUMB_TIP], index = lm[TIPS[0]];
     const palmX = (knuckle[0] - wrist[0]) * aspect, palmY = knuckle[1] - wrist[1];
     const palmLength = Math.hypot(palmX, palmY);
     if (palmLength < 1e-6) {
@@ -113,30 +126,27 @@ export class SnapDetector {
     // The palm axis measures flexion independently of the hand's rotation in the image.
     // Its origin is the wrist (0) and the middle knuckle is one palm length away (1).
     const middleReach = ((middle[0] - wrist[0]) * aspect * palmX + (middle[1] - wrist[1]) * palmY) / (palmLength * palmLength);
+
     if (gap < this.close) {
-      const index = lm[TIPS[0]];
+      // Contact. A thumb–index pinch looks identical in the gap measure, so the index has to stay clear of the thumb.
       const indexGap = Math.hypot((thumb[0] - index[0]) * aspect, thumb[1] - index[1]) / palmLength;
-      // The middle fingertip is near the knuckle in the ready pose and the thumb is clear of the index.
-      const nearKnuckle = middleReach >= 0.9;
-      const indexClear = indexGap > 0.32 && indexGap - gap > 0.05;
-      if (!indexClear || (!nearKnuckle && gap < 0.22)) {
-        this.press = null;
-      } else if (nearKnuckle) {
-        this.press = { t, gap, middleReach };
-        this.hadDropout = false;
-      }
-      // A curled middle finger with the tips starting to part can be a frame mid-release.
+      if (indexGap <= gap + 0.01) this.press = null;
+      else if (!this.press || gap <= this.press.gap) { this.press = { t, gap, middleReach }; this.hadDropout = false; }
       return false;
     }
 
     const press = this.press;
     if (!press) return false;
     const elapsed = t - press.t;
-    if (elapsed <= 0 || elapsed > this.maxReleaseS + (this.hadDropout ? this.dropoutS : 0)) {
+    if (elapsed > this.window + (this.hadDropout ? this.dropoutS : 0)) {
       this.press = null;
       return false;
     }
-    if (gap < this.open || gap - press.gap < 0.18 || press.middleReach - middleReach < 0.12) return false;
+    if (gap < this.open || gap - press.gap < this.minRise) return false;
+    // The flick folds the middle finger toward the palm; opening a fist pushes the fingertip away instead.
+    if (press.middleReach - middleReach < this.minDrop) return false;
+    // …and it is quick. A slow uncurl of the hand is not a snap even if the gap grows by the same amount.
+    if (elapsed > 1e-3 && (gap - press.gap) / elapsed < this.minSpeed) return false;
 
     this.press = null;
     if (t - this.lastFire < this.cooldownS) return false;
