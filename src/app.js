@@ -901,7 +901,15 @@ function boot() {
         recording: app.recorder.on, lastRecording: app.lastRecording,
         tintMix: app.tintMix, alpha: st.alpha(app.t), t: app.t, fps: app.fps, n: CFG.n, frames: app.frames,
         modelErrors: app.store.errors.length, gl: app.renderer.info,
-        camera: app.cam ? { running: app.cam.running, fps: app.cam.fps, frames: app.cam.frames, delegate: app.cam.delegate, detectMs: app.cam.detectMs, videoW: app.video.videoWidth, videoH: app.video.videoHeight } : null,
+        camera: app.cam ? {
+          running: app.cam.running, fps: app.cam.fps, frames: app.cam.frames, delegate: app.cam.delegate, detectMs: app.cam.detectMs,
+          videoW: app.video.videoWidth, videoH: app.video.videoHeight,
+          // Health of the camera picture itself: frames the browser presented, texture uploads, and whether
+          // the frame clock went silent (blind) or the media layer had to be rebuilt (revives).
+          presented: app.cam.frameCount, uploads: app.renderer.info.uploads, blind: app.cam.blind,
+          revives: app.cam.revives, clock: Math.round(app.video.currentTime * 100) / 100, paused: app.video.paused,
+          mediaTime: app.cam.videoFrameTime,
+        } : null,
       };
     },
     /** Particle stats over the whole cloud: mean/max radius and bounding box (model space). */
@@ -920,6 +928,24 @@ function boot() {
       return { meanR: sum / CFG.n, maxR: max, lo, hi, finite, meanSpeed: speed / CFG.n };
     },
   };
+  // ?diag=1 drops a live readout over the scene: the camera picture has to be checked on a real iPhone,
+  // where there is no console, and these are the numbers that tell a stalled clock from a dead layer.
+  if (qs.get('diag') === '1') {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:300;max-width:94vw;padding:6px 8px;border-radius:8px;'
+      + 'background:rgba(0,0,0,.75);color:#9fe8ff;font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;pointer-events:none';
+    document.body.appendChild(box);
+    const tick = () => {
+      const c = app.cam, v = app.video;
+      box.textContent = [
+        `cam ${c?.running ? (c.delegate || 'on') : 'off'} · ${v.videoWidth}×${v.videoHeight} · rs ${v.readyState} · ${v.paused ? 'PAUSED' : 'playing'}`,
+        `presented ${c?.frameCount ?? 0} · uploads ${app.renderer.info.uploads} · blind ${c?.blind ? 'YES' : 'no'} · revives ${c?.revives ?? 0} · tex ${app.renderer.texMode}`,
+        `t ${v.currentTime.toFixed(2)} · mediaTime ${c?.videoFrameTime == null ? '-' : Number(c.videoFrameTime).toFixed(2)} · detect ${Math.round(c?.detectMs || 0)}ms · fps ${Math.round(app.fps)}`,
+      ].join('\n');
+      setTimeout(tick, 500);
+    };
+    tick();
+  }
   if (!CFG.manual) {
     const loop = (ms) => { app.frame(ms / 1000); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);

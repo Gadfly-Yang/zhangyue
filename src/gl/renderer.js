@@ -50,13 +50,18 @@ export function globeLines(r = 1, nLat = 7, nLon = 12, seg = 64) {
   return new Float32Array(out);
 }
 
+// iOS Safari is unreliable at sampling a live camera straight into WebGL (WebKit 211750, 220833): the
+// upload can keep returning one stale frame while the rest of the scene animates. Copying the frame into
+// a 2D canvas first is the reliable route there. `?tex=video` (or 2d) overrides the default.
+const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
 // ---------------------------------------------------------------- renderer
 export class Renderer {
   constructor(canvas, n, { preserve = false } = {}) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: preserve, powerPreference: 'high-performance' });
     if (!gl) throw new Error('WebGL2 is not available in this browser.');
     this.gl = gl; this.canvas = canvas; this.n = n; this.cur = 0;
-    this.info = { renderer: gl.getParameter(gl.RENDERER), version: gl.getParameter(gl.VERSION) };
+    this.info = { renderer: gl.getParameter(gl.RENDERER), version: gl.getParameter(gl.VERSION), uploads: 0 };
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     if (dbg) this.info.renderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL);
 
@@ -95,6 +100,28 @@ export class Renderer {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     this.texSize = [1, 1];
+    const forced = new URLSearchParams(location.search).get('tex');
+    this.texMode = forced === 'video' || forced === '2d' ? forced : (COARSE ? '2d' : 'video');
+  }
+
+  /**
+   * Copy the current camera frame into a 2D canvas and hand that to WebGL. Returns null when a copy is not
+   * possible yet, so callers can fall back to uploading the video element itself.
+   */
+  copyFrame(video) {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return null;
+    if (!this.canvas2d) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d', { alpha: false });
+      if (!ctx) return null;
+      this.canvas2d = c; this.ctx2d = ctx;
+    }
+    const c = this.canvas2d;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    try { this.ctx2d.drawImage(video, 0, 0, w, h); } catch { return null; }
+    return c;
   }
 
   program(vs, fs, varyings = null) {
@@ -132,14 +159,18 @@ export class Renderer {
 
   uploadVideo(video) {
     const gl = this.gl;
+    const src = (this.texMode === '2d' && this.copyFrame(video)) || video;
+    const w = src.videoWidth || src.width, h = src.videoHeight || src.height;
+    if (!w || !h) return;
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    if (this.texSize[0] === video.videoWidth && this.texSize[1] === video.videoHeight) {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    if (this.texSize[0] === w && this.texSize[1] === h) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, src);
     } else {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
-      this.texSize = [video.videoWidth, video.videoHeight];
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      this.texSize = [w, h];
     }
+    this.info.uploads++;
   }
 
   /** One physics step on the GPU (transform feedback). u: { dt, time, mode, formT, kick, rot, sphereR, explode, scale, exCenter } */

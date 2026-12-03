@@ -2,6 +2,9 @@
 const VISION = new URL('../vendor/mediapipe/vision_bundle.mjs', import.meta.url).href;
 const WASM = new URL('../vendor/mediapipe/wasm', import.meta.url).href;
 const MOBILE = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) <= 500;
+// How often the camera picture behind the particles is re-uploaded. Kept independent of the media clock so
+// a stalled frame timeline can never pin a single frame on screen.
+const PREVIEW_MS = MOBILE ? 30 : 12;
 const MODEL = new URL(MOBILE ? '../models/hand_landmarker_lite.task' : '../models/hand_landmarker.task', import.meta.url).href;
 const MODEL_CACHE = 'wanxiang-hand-model';
 // Update the relevant SHA-256 when replacing a model file.
@@ -122,7 +125,6 @@ export class HandCamera {
     this.stream = null;
     this.running = false;
     this.delegate = null;
-    this.lastVideoTime = -1;
     this.lastTs = 0;
     this.frames = 0;             // camera frames processed
     this.fps = 0;
@@ -139,6 +141,23 @@ export class HandCamera {
     this.sampleTime = 0;
     this.videoFrameTime = null;
     this.videoCallback = null;
+    // Frame identity for the preview. rVFC calls back once per frame the browser actually presents, so its
+    // own count keeps working where mediaTime / currentTime stall or lose precision (WebKit 260798) — but
+    // iOS also tears the media layer down when the element stops being rendered (WebKit 220833), silencing
+    // rVFC *and* the clock, so a blind wall-clock fallback keeps the picture moving either way.
+    this.frameCount = 0;
+    this.frameSeen = false;
+    this.seenSeq = -1;
+    this.seenClock = -1;
+    this.lastFreshAt = 0;
+    this.previewAt = 0;
+    this.blind = false;
+    this.revives = 0;
+    this.watchAt = 0;
+    this.watchClock = 0;
+    this.watchCount = 0;
+    this._playAt = 0;
+    this._onWake = null;
   }
 
   start(onStatus = () => {}) {
@@ -252,13 +271,20 @@ export class HandCamera {
       this.delegate = delegate;
       this.running = true;
       this._t = performance.now();
+      this.resetFrameClock();
       if (this.video.requestVideoFrameCallback) {
         const onVideoFrame = (_, metadata) => {
-          this.videoFrameTime = metadata.mediaTime;
+          this.frameCount++;
+          this.frameSeen = true;
+          this.videoFrameTime = metadata?.mediaTime ?? null;
           if (this.running) this.videoCallback = this.video.requestVideoFrameCallback(onVideoFrame);
         };
         this.videoCallback = this.video.requestVideoFrameCallback(onVideoFrame);
       }
+      // iOS pauses the stream while the page is hidden and can leave the layer dead on return.
+      this._onWake = () => { if (document.visibilityState !== 'hidden') this.wake(); };
+      document.addEventListener('visibilitychange', this._onWake);
+      window.addEventListener('pageshow', this._onWake);
       onStatus('');
     } catch (e) {
       this.stop();
@@ -333,16 +359,86 @@ export class HandCamera {
     });
   }
 
+  /** Forget every frame signal; the next frame that arrives must count as new. */
+  resetFrameClock() {
+    this.seenSeq = -1;
+    this.seenClock = -1;
+    this.lastFreshAt = performance.now();
+    this.videoFrameTime = null;
+  }
+
+  /** Called when the page comes back: iOS stops the stream in the background and may leave it dead. */
+  wake() {
+    if (!this.running) return;
+    this.resetFrameClock();
+    this.revives = 0;
+    if (this.video.paused) void this.video.play().catch(() => {});
+  }
+
+  resume(now0) {
+    if (now0 - this._playAt < 1000) return;
+    this._playAt = now0;
+    void this.video.play().catch(() => {});
+  }
+
+  /**
+   * A media clock that keeps advancing while no frame is ever presented means the video layer was torn
+   * down (WebKit 220833) — drawImage and the texture upload both keep returning the same stale frame.
+   * Only trusted after rVFC has proven it fires here, which rules out a still scene as a false positive.
+   */
+  watchPipeline(now0) {
+    if (!this.frameSeen || now0 - this.watchAt < 1000) return;
+    this.watchAt = now0;
+    const moved = this.video.currentTime - this.watchClock;
+    const presented = this.frameCount - this.watchCount;
+    this.watchClock = this.video.currentTime;
+    this.watchCount = this.frameCount;
+    if (moved > 0.4 && presented === 0 && this.revives < 2) this.revive();
+  }
+
+  /** Re-attach the live stream so the browser builds the media pipeline again from scratch. */
+  revive() {
+    this.revives++;
+    this.resetFrameClock();
+    const v = this.video, stream = this.stream;
+    if (!stream) return;
+    v.pause();
+    v.srcObject = null;
+    v.srcObject = stream;
+    this.watchClock = 0;
+    this.watchCount = this.frameCount;
+    void v.play().catch(() => {});
+  }
+
   /** Returns undefined when there is no new camera frame, else a list of hands (mirrored, selfie view), possibly empty. */
   poll(time = performance.now() / 1000) {
     const result = this.result;
     this.result = undefined;
+    this.newFrame = false;
     const v = this.video;
-    const videoTime = this.videoFrameTime ?? v.currentTime;
-    if (!this.running || v.readyState < 2 || videoTime === this.lastVideoTime) return result;
+    if (!this.running) return result;
+    if (v.paused) this.resume(performance.now());          // iOS pauses the stream when the page was hidden
+    if (v.readyState < 2 || !v.videoWidth) return result;
+
     const now0 = performance.now();
-    this.lastVideoTime = videoTime;
-    this.newFrame = true;
+    // Frame identity is the rVFC callback count (one callback per presented frame), with the media clock as
+    // the backup signal. Either advancing proves the camera is live; requiring *both* to advance is what
+    // froze iOS, where mediaTime can stay put (WebKit 260798).
+    const seq = this.frameCount, clock = v.currentTime;
+    const fresh = seq !== this.seenSeq || clock !== this.seenClock;
+    this.seenSeq = seq;
+    this.seenClock = clock;
+    if (fresh) this.lastFreshAt = now0;
+    this.blind = now0 - this.lastFreshAt > 400;             // both signals silent: fall back to the wall clock
+    this.watchPipeline(now0);
+
+    // Refresh the background picture on its own beat instead of on a timestamp that may never move.
+    if ((fresh || this.blind) && now0 - this.previewAt >= PREVIEW_MS) {
+      this.previewAt = now0;
+      this.newFrame = true;
+    }
+    if (!fresh && !this.blind) return result;
+
     // A worker that built its graph but never answers means a stuck GPU delegate: recycle it.
     if (this.pendingFrame && now0 - this.pendingSince > 8000) {
       this.pendingFrame = false;
@@ -383,6 +479,12 @@ export class HandCamera {
     this.running = false;
     if (this.videoCallback !== null) this.video.cancelVideoFrameCallback?.(this.videoCallback);
     this.videoCallback = null;
+    if (this._onWake) {
+      document.removeEventListener('visibilitychange', this._onWake);
+      window.removeEventListener('pageshow', this._onWake);
+      this._onWake = null;
+    }
+    this.newFrame = false;
     this.worker?.terminate();
     this.worker = null;
     this.workerFailure = null;

@@ -25,7 +25,14 @@ body { position: fixed; inset: 0; }
 canvas#gl, canvas#overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; }
 canvas#gl { z-index: 0; }
 canvas#overlay { pointer-events: none; z-index: 1; }
-video#cam { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+/* The camera element has to stay a real, on-screen, opaque-ish layer: iOS Safari tears the media layer down
+   (and the picture freezes on its first frame) once it decides the video is not being rendered, which a
+   1x1 / opacity:0 element is. It sits above the WebGL canvas at 1.5% opacity, so the visible composite is
+   still the shader's dimmed, mirrored copy and only a trace of the raw feed shows through. */
+video#cam {
+  position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover;
+  display: block; z-index: 2; opacity: 0.015; pointer-events: none; background: #000;
+}
 button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
 a { color: var(--accent); text-underline-offset: 3px; }
 
