@@ -3,27 +3,21 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
-<title>两界 · 万象与汪洋</title>
-<meta name="description" content="两处风景，一道门。左边是万象——把世界捧在掌心的粒子世界；右边是汪洋——用 WebGPU 实时渲染的海面与天空。">
+<title>万象 · 汪洋</title>
+<meta name="description" content="左手万象，右手汪洋。左边是把世界捧在掌心的粒子世界，右边是实时渲染的海面与天空。">
 <meta name="theme-color" content="#03050a">
-<meta property="og:title" content="两界 · 万象与汪洋">
-<meta property="og:description" content="两处风景，一道门。左侧：万象 · 手势粒子世界。右侧：汪洋 · 实时渲染的海。">
+<meta property="og:title" content="万象 · 汪洋">
+<meta property="og:description" content="左侧：万象 · 手势粒子世界。右侧：汪洋 · 实时渲染的海。">
 <meta property="og:image" content="ocean/assets/poster.jpg">
 <meta property="og:type" content="website">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%2303050a'/%3E%3Ccircle cx='32' cy='22' r='4.2' fill='%2366e0ff'/%3E%3Cpath d='M12 40c5-6 10-6 15 0s10 6 15 0' fill='none' stroke='%23ffd166' stroke-width='3.4' stroke-linecap='round'/%3E%3Ccircle cx='45' cy='15' r='2.4' fill='%23ff9d85'/%3E%3C/svg%3E">
-<meta name="apple-mobile-web-app-title" content="两界">
+<meta name="apple-mobile-web-app-title" content="万象 · 汪洋">
 <link rel="preload" as="image" href="ocean/assets/poster.jpg">
 <link rel="stylesheet" href="portal.css">
 </head>
 <body>
-
-<header class="gate-top">
-  <span class="seal" aria-hidden="true"></span>
-  <b class="gate-name">两界</b>
-  <span class="gate-line" aria-hidden="true"></span>
-  <span class="gate-sub">TWO WORLDS</span>
-</header>
+<h1 class="sr-only">万象 · 汪洋</h1>
 
 <main class="doors">
   <a class="door door--wx" id="door-wx" href="wanxiang.html" aria-label="进入万象：手势粒子世界">
@@ -32,10 +26,9 @@
     <span class="door-idx" aria-hidden="true">01</span>
     <span class="door-body">
       <span class="door-kicker">手势粒子 · 世界奇观</span>
-      <span class="door-name">万象</span>
+      <h2 class="door-name">万象</h2>
       <span class="door-line">把世界捧在掌心</span>
       <span class="door-foot">
-        <span class="door-meta">摄像头手势 · 11 处奇观<br>建议在光线充足处</span>
         <span class="door-go">进入 <i aria-hidden="true">→</i></span>
       </span>
     </span>
@@ -45,11 +38,10 @@
     <img class="door-img" src="ocean/assets/poster.jpg" alt="" decoding="async" fetchpriority="high">
     <span class="door-idx" aria-hidden="true">02</span>
     <span class="door-body">
-      <span class="door-kicker">实时海面 · FFT 波浪</span>
-      <span class="door-name">汪洋</span>
-      <span class="door-line">光落下来，风把水面吹皱</span>
+      <span class="door-kicker">实时海面 · 风浪光影</span>
+      <h2 class="door-name">汪洋</h2>
+      <span class="door-line">把夕阳收进眼底</span>
       <span class="door-foot">
-        <span class="door-meta">WebGPU 渲染 · 物理天空<br>拖动环视 · 摇杆漫游</span>
         <span class="door-go">进入 <i aria-hidden="true">→</i></span>
       </span>
     </span>

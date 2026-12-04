@@ -1,4 +1,4 @@
-/* 两界 · 入口页交互
+/* 万象 · 汪洋 入口页交互
    左侧粒子、指针视差、键盘选择、进入转场。全部可选，禁用 JS 也能用链接。 */
 (() => {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
