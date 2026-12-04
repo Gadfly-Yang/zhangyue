@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>海 · 万象</title>
+  <meta name="description" content="一片在浏览器里实时演算的黄昏海面：FFT 波浪、白沫、阳光碎金与物理天空。拖动环视，摇杆漫游。">
+  <meta name="theme-color" content="#0a0e14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="海">
+  <meta property="og:title" content="海 · 万象">
+  <meta property="og:description" content="实时渲染的黄昏海面：FFT 波浪、白沫、阳光碎金与物理天空。">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/poster.jpg">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0e14'/%3E%3Cpath d='M10 38c6-7 12-7 18 0s12 7 18 0 8-4 8-4' fill='none' stroke='%2366e0ff' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='44' cy='23' r='5' fill='%23ffd166'/%3E%3C/svg%3E">
+  <link rel="preload" as="image" href="assets/poster.jpg">
+  <link rel="stylesheet" href="ocean.css">
+</head>
+<body>
+  <canvas id="c" aria-label="实时海面"></canvas>
+
+  <!-- Boot: poster from the first frame of the renderer, so the page never looks empty -->
+  <div id="boot" class="boot">
+    <img class="boot-poster" src="assets/poster.jpg" alt="">
+    <div class="boot-shade"></div>
+    <div class="boot-inner">
+      <div class="boot-mark">海</div>
+      <p class="boot-sub">实时海面 · FFT 波浪与物理天空</p>
+      <div class="boot-bar"><i></i></div>
+      <p class="boot-msg" id="bootMsg">正在准备海面…</p>
+      <p class="boot-note">首次进入要编译着色器，通常两三秒</p>
+    </div>
+  </div>
+
+  <header class="bar" id="bar">
+    <a class="back" href="../" aria-label="返回万象"><span class="arrow" aria-hidden="true">←</span>万象</a>
+    <div class="wordmark" aria-hidden="true"><b>海</b><i>OCEAN</i></div>
+    <button class="icon" id="bInfo" aria-label="玩法说明" title="玩法说明">?</button>
+  </header>
+
+  <div id="hint" class="hint" aria-live="polite"></div>
+
+  <!-- touch controls -->
+  <div id="pad" class="pad" hidden aria-hidden="true">
+    <div class="stick" id="stick"><i id="knob"></i></div>
+    <div class="pad-label">移动</div>
+  </div>
+
+  <div id="vctrl" class="vctrl">
+    <button id="bUp" class="round" aria-label="升高" title="升高">▲</button>
+    <button id="bDown" class="round" aria-label="降低" title="降低">▼</button>
+    <button id="bAuto" class="round on" aria-label="自动漫游" title="自动漫游">▶</button>
+    <button id="bSet" class="round" aria-label="海面设置" title="海面设置">⚙</button>
+  </div>
+
+  <div id="panel" class="panel glass hidden">
+    <div class="panel-head">
+      <b>海面</b>
+      <span class="panel-sub">实时参数</span>
+      <button class="x" id="bPanelClose" aria-label="关闭设置">✕</button>
+    </div>
+    <div class="panel-body" id="panelBody"></div>
+    <div class="panel-foot">
+      <button class="mini" id="bReset">恢复默认</button>
+      <span class="stat" id="fps">…</span>
+    </div>
+  </div>
+
+  <div id="help" class="help glass hidden" role="dialog" aria-label="玩法说明">
+    <div class="panel-head"><b>这片海</b><button class="x" id="bHelpClose" aria-label="关闭说明">✕</button></div>
+    <div class="help-body">
+      <div class="keys">
+        <div><span class="k">触摸</span>单指拖动环视 · 左下摇杆移动 · 右侧按钮升降</div>
+        <div><span class="k">电脑</span>点画面锁定鼠标环视 · W A S D 移动 · 空格/E 上升 · Q/C 下降 · Shift 加速 · 滚轮调速</div>
+        <div><span class="k">参数</span>按 H 或点 ⚙ 调风浪、太阳、云与曝光</div>
+      </div>
+      <p>画面由 WebGPU 实时演算：海浪是六层 FFT 频谱的叠加，白沫从浪面折叠处生成，天空按大气散射逐帧积分。没有视频，也没有贴图。</p>
+      <p class="credit">海面渲染器 <a href="https://github.com/Noniv/web-ocean" target="_blank" rel="noopener">web-ocean</a> · MIT · 由 Noniv 构建</p>
+      <a class="btn ghost" href="../">回到万象</a>
+    </div>
+  </div>
+
+  <div id="err" class="err" hidden>
+    <div class="err-card glass">
+      <div class="err-mark">海</div>
+      <h2>这片海暂时打不开</h2>
+      <p class="err-msg" id="errMsg">这个浏览器还不支持 WebGPU。</p>
+      <p class="err-tip">海面由 WebGPU 实时渲染。请用最新版 Chrome 或 Edge，或系统已是 iOS 26 / macOS 26 及以上的 Safari；部分手机需要在系统设置里更新浏览器。</p>
+      <div class="err-actions">
+        <button class="btn" id="bRetry">重试</button>
+        <a class="btn primary" href="../">回到万象</a>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
