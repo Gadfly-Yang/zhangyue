@@ -54,7 +54,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
   pointer-events: none;
 }
 .topbar button { pointer-events: auto; }
-.brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; color: inherit; text-decoration: none; }
 .brand-text { min-width: 0; }
 .brand-name { font-weight: 800; font-size: 18px; letter-spacing: 0.1em; line-height: 1.1; }
 .brand-sub { color: var(--muted); font-size: 10.5px; letter-spacing: 0.08em; margin-top: 1px; }
@@ -277,7 +277,17 @@ a.round { color: inherit; text-decoration: none; }
   background: rgba(8, 13, 24, 0.86);
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-height: min(78dvh, 600px);
+  position: relative;
 }
+.start-back {
+  position: absolute; top: 10px; left: 10px;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 6px 11px; border-radius: 99px;
+  font-size: 11.5px; letter-spacing: 0.06em; color: var(--muted);
+  text-decoration: none; border: 1px solid transparent;
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+.start-back:hover { color: var(--text); border-color: var(--edge); background: rgba(255, 255, 255, 0.05); }
 .start-card .hero-title {
   margin: 0; font-size: clamp(64px, 22vw, 140px); letter-spacing: 0.18em; font-weight: 900;
   line-height: 1.1;

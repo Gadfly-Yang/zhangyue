@@ -1,16 +1,16 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>海 · 万象</title>
-  <meta name="description" content="一片在浏览器里实时演算的黄昏海面：FFT 波浪、白沫、阳光碎金与物理天空。拖动环视，摇杆漫游。">
+  <title>汪洋 · 实时海面</title>
+  <meta name="description" content="汪洋：一片在浏览器里实时演算的黄昏海面。FFT 波浪、白沫、阳光碎金与物理天空，拖动环视，摇杆漫游。">
   <meta name="theme-color" content="#0a0e14">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="海">
-  <meta property="og:title" content="海 · 万象">
+  <meta name="apple-mobile-web-app-title" content="汪洋">
+  <meta property="og:title" content="汪洋 · 实时海面">
   <meta property="og:description" content="实时渲染的黄昏海面：FFT 波浪、白沫、阳光碎金与物理天空。">
   <meta property="og:type" content="website">
   <meta property="og:image" content="assets/poster.jpg">
@@ -26,7 +26,7 @@
     <img class="boot-poster" src="assets/poster.jpg" alt="">
     <div class="boot-shade"></div>
     <div class="boot-inner">
-      <div class="boot-mark">海</div>
+      <div class="boot-mark">洋</div>
       <p class="boot-sub">实时海面 · FFT 波浪与物理天空</p>
       <div class="boot-bar"><i></i></div>
       <p class="boot-msg" id="bootMsg">正在准备海面…</p>
@@ -35,8 +35,8 @@
   </div>
 
   <header class="bar" id="bar">
-    <a class="back" href="../" aria-label="返回万象"><span class="arrow" aria-hidden="true">←</span>万象</a>
-    <div class="wordmark" aria-hidden="true"><b>海</b><i>OCEAN</i></div>
+    <a class="back" href="../" aria-label="返回两界"><span class="arrow" aria-hidden="true">←</span>两界</a>
+    <div class="wordmark" aria-hidden="true"><b>汪洋</b><i>OCEAN</i></div>
     <button class="icon" id="bInfo" aria-label="玩法说明" title="玩法说明">?</button>
   </header>
 
@@ -69,7 +69,7 @@
   </div>
 
   <div id="help" class="help glass hidden" role="dialog" aria-label="玩法说明">
-    <div class="panel-head"><b>这片海</b><button class="x" id="bHelpClose" aria-label="关闭说明">✕</button></div>
+    <div class="panel-head"><b>汪洋</b><button class="x" id="bHelpClose" aria-label="关闭说明">✕</button></div>
     <div class="help-body">
       <div class="keys">
         <div><span class="k">触摸</span>单指拖动环视 · 左下摇杆移动 · 右侧按钮升降</div>
@@ -78,19 +78,19 @@
       </div>
       <p>画面由 WebGPU 实时演算：海浪是六层 FFT 频谱的叠加，白沫从浪面折叠处生成，天空按大气散射逐帧积分。没有视频，也没有贴图。</p>
       <p class="credit">海面渲染器 <a href="https://github.com/Noniv/web-ocean" target="_blank" rel="noopener">web-ocean</a> · MIT · 由 Noniv 构建</p>
-      <a class="btn ghost" href="../">回到万象</a>
+      <a class="btn ghost" href="../">回到两界</a>
     </div>
   </div>
 
   <div id="err" class="err" hidden>
     <div class="err-card glass">
-      <div class="err-mark">海</div>
-      <h2>这片海暂时打不开</h2>
+      <div class="err-mark">洋</div>
+      <h2>汪洋暂时打不开</h2>
       <p class="err-msg" id="errMsg">这个浏览器还不支持 WebGPU。</p>
       <p class="err-tip">海面由 WebGPU 实时渲染。请用最新版 Chrome 或 Edge，或系统已是 iOS 26 / macOS 26 及以上的 Safari；部分手机需要在系统设置里更新浏览器。</p>
       <div class="err-actions">
         <button class="btn" id="bRetry">重试</button>
-        <a class="btn primary" href="../">回到万象</a>
+        <a class="btn primary" href="../">回到两界</a>
       </div>
     </div>
   </div>
